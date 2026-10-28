@@ -10,7 +10,7 @@ import csv
 import json
 from pathlib import Path
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 class ManifestEntry(BaseModel):
@@ -70,32 +70,50 @@ class HypothesisEntry(BaseModel):
     error: str | None = None
 
 
-def _read_rows(path: Path) -> list[dict[str, object]]:
+def _read_rows(path: Path) -> list[tuple[int, dict[str, object]]]:
+    """Return (line number, row) pairs so that errors can point at the line."""
     if path.suffix.lower() == ".csv":
         with path.open(encoding="utf-8-sig", newline="") as fh:
-            return [dict(row) for row in csv.DictReader(fh)]
-    rows: list[dict[str, object]] = []
-    with path.open(encoding="utf-8") as fh:
+            return [(number, dict(row)) for number, row in enumerate(csv.DictReader(fh), start=2)]
+    rows: list[tuple[int, dict[str, object]]] = []
+    # utf-8-sig: Windows PowerShell 5.1 and some editors prepend a BOM.
+    with path.open(encoding="utf-8-sig") as fh:
         for number, line in enumerate(fh, start=1):
             stripped = line.strip()
             if not stripped or stripped.startswith("//"):
                 continue
             try:
-                rows.append(json.loads(stripped))
+                row = json.loads(stripped)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{path.name}:{number}: invalid JSON ({exc.msg})") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"{path.name}:{number}: each line must be a JSON object")
+            rows.append((number, row))
     return rows
 
 
+def _validate[T: BaseModel](model: type[T], path: Path, number: int, row: dict[str, object]) -> T:
+    try:
+        return model.model_validate(row)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in err['loc']) or 'line'}: {err['msg']}"
+            for err in exc.errors()
+        )
+        raise ValueError(f"{path.name}:{number}: {problems}") from exc
+
+
 def load_manifest(path: Path) -> list[ManifestEntry]:
-    entries = [ManifestEntry.model_validate(row) for row in _read_rows(path)]
+    entries: list[ManifestEntry] = []
     seen: set[str] = set()
-    for entry in entries:
+    for number, row in _read_rows(path):
+        entry = _validate(ManifestEntry, path, number, row)
         if entry.id in seen:
-            raise ValueError(f"Duplicate recording id in manifest: {entry.id}")
+            raise ValueError(f"{path.name}:{number}: duplicate recording id {entry.id!r}")
         seen.add(entry.id)
+        entries.append(entry)
     return entries
 
 
 def load_hypotheses(path: Path) -> list[HypothesisEntry]:
-    return [HypothesisEntry.model_validate(row) for row in _read_rows(path)]
+    return [_validate(HypothesisEntry, path, number, row) for number, row in _read_rows(path)]

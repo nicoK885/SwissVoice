@@ -10,7 +10,9 @@ are reported as unscored, not as failures.
 from __future__ import annotations
 
 import asyncio
+import platform
 import statistics
+import sys
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -74,6 +76,42 @@ class ProviderSummary:
     mean_real_time_factor: float | None = None
     term_recall: float | None = None
     models: list[str] = field(default_factory=list)
+
+
+def describe_run(settings: Settings, provider_ids: list[str]) -> dict[str, object]:
+    """Provider settings and machine details, so that runs can be compared later."""
+    from .. import __version__
+
+    providers: dict[str, dict[str, object]] = {}
+    for pid in provider_ids:
+        if pid == "whisper_local":
+            providers[pid] = {
+                "model": settings.whisper_model,
+                "device": settings.whisper_device,
+                "compute_type": settings.whisper_compute_type,
+                "beam_size": settings.whisper_beam_size,
+                "vad_filter": settings.whisper_vad_filter,
+                "cpu_threads": settings.whisper_cpu_threads,
+            }
+        elif pid == "openai":
+            providers[pid] = {
+                "model": settings.openai_model,
+                "temperature": 0,
+                "response_format": "json",
+                "max_retries": settings.openai_max_retries,
+            }
+        else:
+            providers[pid] = {}
+    return {
+        "provider_settings": providers,
+        "timeout_seconds": settings.provider_timeout_seconds,
+        "machine": {
+            "platform": platform.platform(),
+            "processor": platform.processor() or platform.machine(),
+            "python": sys.version.split()[0],
+            "swissvoice": __version__,
+        },
+    }
 
 
 def reference_for(entry: ManifestEntry, style: str) -> str | None:

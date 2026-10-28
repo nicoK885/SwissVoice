@@ -91,10 +91,20 @@ def test_manifest_csv_and_aliases(tmp_path: Path) -> None:
     assert entry.resolve_audio(tmp_path) == (tmp_path / "audio" / "r1.m4a").resolve()
 
 
+def test_manifest_with_utf8_bom(tmp_path: Path) -> None:
+    # Windows PowerShell 5.1 `Set-Content -Encoding utf8` writes a BOM.
+    path = tmp_path / "bom.jsonl"
+    line = '{"id": "pilot-01", "reference_standard_german": "Grüezi Zürich"}\n'
+    path.write_bytes(b"\xef\xbb\xbf" + line.encode("utf-8"))
+    [entry] = load_manifest(path)
+    assert entry.id == "pilot-01"
+    assert entry.reference_standard_german == "Grüezi Zürich"
+
+
 def test_manifest_rejects_duplicates_and_unknown_fields(tmp_path: Path) -> None:
     dup = tmp_path / "dup.jsonl"
     dup.write_text('{"id": "a"}\n{"id": "a"}\n', encoding="utf-8")
-    with pytest.raises(ValueError, match="Duplicate"):
+    with pytest.raises(ValueError, match=r"dup.jsonl:2: duplicate recording id 'a'"):
         load_manifest(dup)
     unknown = tmp_path / "unknown.jsonl"
     unknown.write_text('{"id": "a", "colour": "red"}\n', encoding="utf-8")
@@ -203,3 +213,91 @@ def test_cli_purge_requires_confirmation(monkeypatch, tmp_path: Path, capsys) ->
 def test_manifest_template_is_valid() -> None:
     # The template only contains comment lines, so it loads as an empty manifest.
     assert load_manifest(REPO_ROOT / "dataset" / "manifest.template.jsonl") == []
+
+
+def test_cli_live_run_records_settings_and_never_downloads(monkeypatch, tmp_path: Path) -> None:
+    from swissvoice import config
+
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    (audio_dir / "pilot-01.wav").write_bytes(make_wav(1.0))
+    manifest = tmp_path / "manifest.jsonl"
+    manifest.write_text(
+        json.dumps(
+            {
+                "id": "pilot-01",
+                "audio_path": "audio/pilot-01.wav",
+                "reference_standard_german": "Morgen fahre ich mit dem Zug nach Zürich.",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SWISSVOICE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SWISSVOICE_ENABLE_FIXTURE_PROVIDERS", "true")
+    monkeypatch.setenv("SWISSVOICE_WHISPER_MODEL", "small")
+    monkeypatch.setenv("SWISSVOICE_WHISPER_DOWNLOAD_ROOT", str(tmp_path / "empty-models"))
+    config.get_settings.cache_clear()
+    out = tmp_path / "out"
+    try:
+        code = cli_main(
+            [
+                "evaluate",
+                "--manifest",
+                str(manifest),
+                "--providers",
+                "whisper_local,fixture_a",
+                "--out",
+                str(out),
+            ]
+        )
+    finally:
+        config.get_settings.cache_clear()
+    assert code == 0
+    payload = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    meta = payload["metadata"]
+    assert meta["provider_settings"]["whisper_local"]["model"] == "small"
+    assert meta["provider_settings"]["whisper_local"]["compute_type"] == "int8"
+    assert meta["machine"]["swissvoice"] == "0.1.0"
+    assert meta["language"] == "de"
+    rows = {r["provider"]: r for r in payload["results"]}
+    # The small model is not in the (empty) model directory: reported, not downloaded.
+    assert rows["whisper_local"]["error_code"] == "provider_unavailable"
+    assert not (tmp_path / "empty-models").exists() or not any(
+        (tmp_path / "empty-models").iterdir()
+    )
+    assert rows["fixture_a"]["status"] == "succeeded"
+    assert rows["fixture_a"]["audio_duration_seconds"] == pytest.approx(1.0, abs=0.01)
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "## Run settings" in report
+    assert "whisper_local: model=small" in report
+
+
+def test_manifest_errors_point_to_the_line(tmp_path: Path) -> None:
+    path = tmp_path / "m.jsonl"
+    lines = [
+        "// comment line",
+        '{"id": "pilot-01"}',
+        "",
+        '{"id": "pilot-02", "refrence_standard_german": "typo in the field name"}',
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"m.jsonl:4: refrence_standard_german: Extra inputs"):
+        load_manifest(path)
+    path.write_text('["not", "an", "object"]\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"m.jsonl:1: each line must be a JSON object"):
+        load_manifest(path)
+
+
+def test_cli_reports_manifest_problems_without_traceback(tmp_path: Path, capsys) -> None:
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text('{"id": "pilot-01", "audio_path": "a.webm",}\n', encoding="utf-8")
+    assert cli_main(["evaluate", "--manifest", str(bad), "--providers", "whisper_local"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: bad.jsonl:1: invalid JSON")
+    assert "Traceback" not in err
+
+    missing = tmp_path / "missing.jsonl"
+    assert cli_main(["evaluate", "--manifest", str(missing), "--providers", "whisper_local"]) == 2
+    assert "error: file not found" in capsys.readouterr().err

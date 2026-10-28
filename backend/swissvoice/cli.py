@@ -74,19 +74,31 @@ def _cmd_download_model(args: argparse.Namespace, settings: Settings) -> int:
 def _cmd_evaluate(args: argparse.Namespace, settings: Settings) -> int:
     from .evaluation.manifest import load_hypotheses, load_manifest
     from .evaluation.report import write_results
-    from .evaluation.runner import evaluate_hypotheses, evaluate_live, summarize
+    from .evaluation.runner import describe_run, evaluate_hypotheses, evaluate_live, summarize
     from .providers import OutputStyle, build_registry
 
     manifest_path = Path(args.manifest).resolve()
-    entries = load_manifest(manifest_path)
+    try:
+        entries = load_manifest(manifest_path)
+        hypotheses = load_hypotheses(Path(args.hypotheses)) if args.hypotheses else None
+    except FileNotFoundError as exc:
+        print(f"error: file not found: {exc.filename}", file=sys.stderr)
+        return 2
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     metadata: dict[str, object] = {
         "manifest": str(manifest_path),
         "started_at": datetime.now(UTC).isoformat(),
         "use_term_hints": bool(args.use_term_hints),
     }
 
-    if args.hypotheses:
-        rows = evaluate_hypotheses(entries, load_hypotheses(Path(args.hypotheses)))
+    if hypotheses is not None:
+        try:
+            rows = evaluate_hypotheses(entries, hypotheses)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         metadata["mode"] = "offline (pre-computed hypotheses)"
         metadata["hypotheses"] = str(Path(args.hypotheses).resolve())
     else:
@@ -122,7 +134,8 @@ def _cmd_evaluate(args: argparse.Namespace, settings: Settings) -> int:
         metadata["mode"] = "live (providers called)"
         metadata["providers"] = provider_ids
         metadata["styles"] = [s.value for s in styles]
-        metadata["language"] = language
+        metadata["language"] = language or "auto"
+        metadata.update(describe_run(settings, provider_ids))
 
     summaries = summarize(rows)
     out_dir = (

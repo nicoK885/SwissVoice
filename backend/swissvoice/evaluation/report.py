@@ -68,6 +68,27 @@ def write_results(
     return paths
 
 
+def _settings_lines(metadata: dict[str, Any]) -> list[str]:
+    provider_settings = metadata.get("provider_settings")
+    if not isinstance(provider_settings, dict):
+        return []
+    lines = ["## Run settings", ""]
+    if metadata.get("language"):
+        lines.append(f"- Language hint: {metadata['language']}")
+    if metadata.get("styles"):
+        lines.append(f"- Requested styles: {', '.join(metadata['styles'])}")
+    if metadata.get("timeout_seconds"):
+        lines.append(f"- Provider timeout: {metadata['timeout_seconds']} s")
+    for provider, values in provider_settings.items():
+        detail = ", ".join(f"{k}={v}" for k, v in values.items()) or "defaults"
+        lines.append(f"- {provider}: {detail}")
+    machine = metadata.get("machine")
+    if isinstance(machine, dict):
+        lines.append("- Machine: " + ", ".join(f"{k} {v}" for k, v in machine.items()))
+    lines.append("")
+    return lines
+
+
 def render_markdown(
     rows: list[EvalRow], summaries: list[ProviderSummary], metadata: dict[str, Any]
 ) -> str:
@@ -84,6 +105,7 @@ def render_markdown(
         f"- Term hints passed to providers: {'yes' if metadata.get('use_term_hints') else 'no'}",
         "",
     ]
+    lines += _settings_lines(metadata)
     if synthetic:
         lines += [
             "> **Warning: synthetic data.** "
