@@ -1,0 +1,2 @@
+// Template: copy to dataset/private/manifest.jsonl and replace with real entries. Lines starting with // are ignored.
+// {"id": "rec-001", "audio_path": "audio/rec-001.m4a", "dialect_region": "", "recording_conditions": "", "reference_swiss_german": "", "reference_standard_german": "", "technical_terms": [], "speaker_id": "s1", "synthetic": false, "notes": ""}

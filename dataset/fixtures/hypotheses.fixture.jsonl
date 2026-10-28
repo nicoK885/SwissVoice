@@ -1,0 +1,9 @@
+{"id": "fixture-001", "provider": "example_a", "output_style": "standard_german", "text": "Morgen fahre ich mit dem Zug nach Zürich.", "processing_seconds": 1.5}
+{"id": "fixture-002", "provider": "example_a", "output_style": "standard_german", "text": "Kannst du mir bitte das Salz gehen?", "processing_seconds": 1.0}
+{"id": "fixture-003", "provider": "example_a", "output_style": "standard_german", "text": "Die Sitzung beginnt um 9 Uhr im Sitzungszimmer B.", "processing_seconds": 2.0}
+{"id": "fixture-001", "provider": "example_a", "output_style": "swiss_german", "text": "Morn fahr i mit em Zug uf Züri.", "processing_seconds": 1.5}
+{"id": "fixture-002", "provider": "example_a", "output_style": "swiss_german", "text": "Chasch mer bitte s Salz gä", "processing_seconds": 1.0}
+{"id": "fixture-003", "provider": "example_a", "output_style": "swiss_german", "text": "D Sitzig fangt am nüni a.", "processing_seconds": 2.0}
+{"id": "fixture-001", "provider": "example_b", "output_style": "standard_german", "text": null, "error": "simulated timeout"}
+{"id": "fixture-002", "provider": "example_b", "output_style": "standard_german", "text": "Kannst du mir das Salz geben", "processing_seconds": 0.5}
+{"id": "fixture-003", "provider": "example_b", "output_style": "standard_german", "text": "Die Sitzung beginnt um neun Uhr im Sitzungszimmer B", "processing_seconds": 0.8}
