@@ -1,8 +1,12 @@
 # Manual iPhone Safari verification checklist
 
-Automated tests cover desktop Chrome and an iPhone-sized viewport in Chromium, but
-**not** Safari or real iOS microphone behaviour. Run this checklist on a physical
-iPhone and record the results. Do not mark an item as passed unless you performed it.
+> **Status: PENDING.** No item below has been performed yet (as of 2026-10-28).
+
+Automated tests cover desktop Chrome and an iPhone-sized viewport in Chromium, plus
+server-side handling of MP4/AAC audio. None of that is a Safari test: an emulated
+viewport or an MP4 test file says nothing about real iOS permission prompts,
+recording, playback or Home Screen behaviour. Run this checklist on a physical iPhone
+and record the results. Do not mark an item as passed unless you performed it.
 
 Device / iOS version: ____________   Safari version: ____________   Date: ____________
 SwissVoice URL: `https://____________.ts.net`   Tester: ____________

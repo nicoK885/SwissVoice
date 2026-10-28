@@ -184,10 +184,12 @@ recognise speech and are never enabled by default.
 ## iPhone access
 
 Microphone access in Safari requires HTTPS. Recommended: **Tailscale Serve**, which
-gives the PC an HTTPS address reachable only by devices in your private tailnet,
-while SwissVoice keeps listening on `127.0.0.1`. Step-by-step instructions, what to
-verify and alternatives: [docs/IPHONE_ACCESS.md](docs/IPHONE_ACCESS.md). Manual test
-checklist: [docs/IPHONE_CHECKLIST.md](docs/IPHONE_CHECKLIST.md).
+gives the PC an HTTPS address inside your tailnet while SwissVoice keeps listening on
+`127.0.0.1`. Who can reach it is decided by your tailnet's access-control policy (the
+default policy lets every device in the tailnet reach every other one), not by device
+ownership. Step-by-step instructions, what to verify and alternatives:
+[docs/IPHONE_ACCESS.md](docs/IPHONE_ACCESS.md). Manual test checklist (still pending):
+[docs/IPHONE_CHECKLIST.md](docs/IPHONE_CHECKLIST.md).
 
 ## API
 
@@ -220,7 +222,9 @@ per-request temporary directory and removed afterwards.
 ## Evaluation
 
 The dataset format and how to add your ~30 recordings are described in
-[dataset/README.md](dataset/README.md). Run from `backend/`:
+[dataset/README.md](dataset/README.md). For a first small test with your own voice,
+follow the German step-by-step guide [docs/REAL_SPEECH_PILOT.md](docs/REAL_SPEECH_PILOT.md)
+(8–10 recordings, local Whisper `small`, manual review table). Run from `backend/`:
 
 ```powershell
 # Local Whisper on your dataset (no cost)
@@ -321,7 +325,7 @@ backend/tests/      pytest suite
 frontend/src/       App, components/, recorder/ (state machine, MediaRecorder hook), api.ts
 frontend/e2e/       Playwright tests
 dataset/            README, template, synthetic fixtures
-docs/               IPHONE_ACCESS.md, IPHONE_CHECKLIST.md, V0.1_REPORT.md
+docs/               REAL_SPEECH_PILOT.md, IPHONE_ACCESS.md, IPHONE_CHECKLIST.md, V0.1_REPORT.md
 scripts/            start.ps1, verify.ps1, generate-tts-fixtures.ps1, generate_icons.py
 ```
 

@@ -53,6 +53,9 @@ Example line:
 
 ## Recording ~30 real samples
 
+Start with the 8–10 recording pilot in [docs/REAL_SPEECH_PILOT.md](../docs/REAL_SPEECH_PILOT.md)
+(German); it covers saving recordings from the app despite the default non-retention.
+
 1. Record with the SwissVoice app (keep `SWISSVOICE_RETAIN_AUDIO=true` while collecting)
    or with the iPhone Voice Memos app, and copy the files to `dataset/private/audio/`.
 2. Cover several speakers, dialect regions, quiet and noisy conditions, short commands
