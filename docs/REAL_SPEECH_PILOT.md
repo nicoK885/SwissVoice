@@ -73,7 +73,9 @@ transcription.» steht, ist die Aufbewahrung nicht aktiv.
    Das Feld «Context hint» bleibt **leer** (sonst gibst du dem Modell die Antwort vor).
 2. Mikrofon antippen, sprechen, wieder antippen.
 3. Die Vorschau anhören und **jetzt** die Referenz schreiben (siehe Schritt 3), bevor
-   du ein Transkript siehst.
+   du ein Transkript siehst. Notiere sie vorerst in `dataset\private\referenzen.txt`
+   (z. B. mit `notepad dataset\private\referenzen.txt`) unter der geplanten Nummer;
+   ins Manifest kommt sie in Schritt 4.
 4. **Transcribe** drücken. Erst danach wird die Datei aufbewahrt. Mit dem lokalen
    Provider verlässt nichts deinen PC. Schlägt die Transkription fehl, wird nichts
    gespeichert: einfach nochmals aufnehmen.
