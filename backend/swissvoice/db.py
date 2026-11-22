@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     Engine,
     Float,
     ForeignKey,
@@ -93,17 +94,48 @@ class Transcription(Base):
     metadata_json: Mapped[str | None] = mapped_column(Text, default=None)
 
     recording: Mapped[Recording] = relationship(back_populates="transcriptions")
+    review: Mapped[TranscriptionReview | None] = relationship(
+        back_populates="transcription",
+        cascade="all, delete-orphan",
+        uselist=False,
+        single_parent=True,
+        lazy="selectin",
+    )
 
     @property
     def metadata_dict(self) -> dict[str, Any]:
         return json.loads(self.metadata_json) if self.metadata_json else {}
 
 
+class TranscriptionReview(Base):
+    """User-approved drafts and optional AI suggestions, separate from raw output.
+
+    This is a new table so existing V0.1 databases need no destructive migration.
+    Only an explicit audio verification may write a reference on Recording.
+    """
+
+    __tablename__ = "transcription_reviews"
+
+    transcription_id: Mapped[str] = mapped_column(
+        ForeignKey("transcriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(String(16), default="pending")
+    accepted_text: Mapped[str | None] = mapped_column(Text, default=None)
+    suggested_text: Mapped[str | None] = mapped_column(Text, default=None)
+    suggestion_status: Mapped[str] = mapped_column(String(16), default="not_requested")
+    suggestion_error: Mapped[str | None] = mapped_column(Text, default=None)
+    verified_against_audio: Mapped[bool] = mapped_column(Boolean, default=False)
+    reference_style: Mapped[str | None] = mapped_column(String(32), default=None)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    transcription: Mapped[Transcription] = relationship(back_populates="review")
+
+
 def create_db_engine(url: str) -> Engine:
     connect_args: dict[str, Any] = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
-    engine = create_engine(url, connect_args=connect_args)
+    # SQL errors must not expose transcript/reference values through bound parameters.
+    engine = create_engine(url, connect_args=connect_args, hide_parameters=True)
     if url.startswith("sqlite"):
 
         @event.listens_for(engine, "connect")

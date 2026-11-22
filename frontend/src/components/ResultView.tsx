@@ -119,7 +119,7 @@ export function ResultView({ recording, outcome, onChange }: Props) {
   }
 
   async function saveReference() {
-    if (!anchor) return;
+    if (!anchor || !recording.audio_retained || saving) return;
     setSaving(true);
     setMessage(null);
     try {
@@ -170,10 +170,10 @@ export function ResultView({ recording, outcome, onChange }: Props) {
 
       {anchor && succeeded.length > 0 && (
         <div className="correction">
-          <h3>Correct the text</h3>
+          <h3>Mit der Aufnahme geprüfte Referenz</h3>
           <p className="muted small">
-            Edit what was actually said and save it as the verified reference for this recording.
-            The provider output above stays unchanged; the reference is used to compute error rates.
+            Höre die Aufnahme an und gleiche den Text ab. Erst danach als geprüfte Referenz speichern.
+            Der Rohtext bleibt unverändert; diese Referenz dient zur Berechnung der Fehlerraten.
           </p>
           <div className="field">
             <label className="field__label" htmlFor="reference-style">
@@ -199,8 +199,9 @@ export function ResultView({ recording, outcome, onChange }: Props) {
               data-testid="reference-input"
             />
           </div>
+          {!recording.audio_retained && <p className="muted small">Die Aufnahme wurde nicht aufbewahrt. Eine Prüfung mit Audio ist deshalb hier nicht möglich.</p>}
           <div className="correction__actions">
-            <button type="button" className="button button--primary" onClick={saveReference} disabled={saving}>
+            <button type="button" className="button button--primary" onClick={saveReference} disabled={saving || !recording.audio_retained}>
               {saving ? 'Saving…' : 'Save correction'}
             </button>
             <CopyButton text={draft} label="Copy corrected text" />

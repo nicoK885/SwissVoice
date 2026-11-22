@@ -34,6 +34,25 @@ export interface Evaluation {
   reference_words: number;
 }
 
+export interface Review {
+  state: 'pending' | 'accepted' | 'deferred';
+  accepted_text: string | null;
+  suggested_text: string | null;
+  suggestion_status: 'not_requested' | 'ready' | 'failed';
+  suggestion_error: string | null;
+  verified_against_audio: boolean;
+  reference_style?: OutputStyle | null;
+  updated_at: string;
+}
+
+export interface AssistantStatus {
+  available: boolean;
+  label: string;
+  reason: string | null;
+  kind: 'subscription';
+  text_only: true;
+}
+
 export interface Transcription {
   id: string;
   recording_id: string;
@@ -53,6 +72,7 @@ export interface Transcription {
   real_time_factor: number | null;
   error: { code: string; message: string } | null;
   evaluation: Evaluation | null;
+  review?: Review | null;
 }
 
 export interface RecordingItem {
@@ -82,6 +102,7 @@ export interface TranscribeOptions {
   outputStyle: OutputStyle;
   contextHint?: string;
   source: 'microphone' | 'upload';
+  retainAudio?: boolean;
 }
 
 export class ApiError extends Error {
@@ -117,7 +138,7 @@ export function setAccessToken(token: string): void {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, asBlob = false): Promise<T> {
   const headers = new Headers(init.headers);
   const token = getAccessToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -129,6 +150,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(0, 'network_error', 'The SwissVoice server could not be reached.');
   }
   if (response.status === 204) return undefined as T;
+  if (response.ok && asBlob) return (await response.blob()) as T;
 
   let body: unknown = null;
   try {
@@ -154,6 +176,7 @@ function audioForm(options: TranscribeOptions): FormData {
   form.append('audio', options.audio, options.filename);
   form.append('output_style', options.outputStyle);
   form.append('source', options.source);
+  if (options.retainAudio !== undefined) form.append('retain_audio', String(options.retainAudio));
   if (options.contextHint?.trim()) form.append('context_hint', options.contextHint.trim());
   return form;
 }
@@ -162,6 +185,8 @@ export const api = {
   health: () => request<{ status: string; version: string; auth_required: boolean }>('/api/health'),
 
   providers: () => request<ProvidersResponse>('/api/providers'),
+
+  assistant: () => request<AssistantStatus>('/api/assistant'),
 
   transcribe: (provider: string, options: TranscribeOptions) => {
     const form = audioForm(options);
@@ -196,6 +221,31 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(update),
     }),
+
+  updateReview: (
+    id: string,
+    update: {
+      action: 'accept' | 'defer' | 'reset';
+      text?: string;
+      verified_against_audio?: boolean;
+      reference_style?: OutputStyle;
+    },
+  ) =>
+    request<Transcription>(`/api/transcriptions/${encodeURIComponent(id)}/review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update),
+    }),
+
+  suggest: (id: string) =>
+    request<Transcription>(`/api/transcriptions/${encodeURIComponent(id)}/suggestion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ consent: true }),
+    }),
+
+  recordingAudio: (id: string) =>
+    request<Blob>(`/api/recordings/${encodeURIComponent(id)}/audio`, {}, true),
 
   deleteRecording: (id: string) =>
     request<void>(`/api/recordings/${encodeURIComponent(id)}`, { method: 'DELETE' }),

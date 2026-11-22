@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -31,9 +31,16 @@ function baseHandler(state: { history: RecordingItem[] }) {
   };
 }
 
+async function openAdvanced() {
+  await screen.findByRole('button', { name: 'Aufnahme starten' });
+  // Do not create a second userEvent instance here: its clipboard setup would
+  // overwrite the test's explicit clipboard spy.
+  fireEvent.click(screen.getByText('Erweitert: Anbieter, Vergleich und Ausgabe'));
+}
+
 async function recordClip(user: UserEvent) {
-  await user.click(await screen.findByRole('button', { name: 'Start recording' }));
-  await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+  await user.click(await screen.findByRole('button', { name: 'Aufnahme starten' }));
+  await user.click(screen.getByRole('button', { name: 'Aufnahme stoppen' }));
   await screen.findByTestId('preview');
 }
 
@@ -45,8 +52,9 @@ describe('App', () => {
   it('loads providers, preselects an available one and lists unavailable providers', async () => {
     installFetch(baseHandler({ history: [] }));
     render(<App />);
+    await openAdvanced();
     const select = await screen.findByLabelText('Provider');
-    expect(select).toHaveValue('openai');
+    expect(select).toHaveValue('whisper_local');
     const unavailableOption = within(select).getByRole('option', { name: /Other engine \(unavailable\)/ });
     expect(unavailableOption).toBeDisabled();
     expect(screen.getByText(/1 provider unavailable/)).toBeInTheDocument();
@@ -66,6 +74,8 @@ describe('App', () => {
       return baseHandler(state)(call);
     });
     render(<App />);
+    await openAdvanced();
+    await user.selectOptions(screen.getByLabelText('Provider'), 'openai');
     await recordClip(user);
 
     const submit = screen.getByRole('button', { name: 'Transcribe' });
@@ -94,6 +104,7 @@ describe('App', () => {
       return baseHandler(state)(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.selectOptions(await screen.findByLabelText('Provider'), 'whisper_local');
     await user.click(screen.getByRole('radio', { name: 'Swiss German (dialect)' }));
     await recordClip(user);
@@ -129,6 +140,7 @@ describe('App', () => {
       return baseHandler({ history: [] })(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.selectOptions(await screen.findByLabelText('Provider'), 'whisper_local');
     await recordClip(user);
     await user.click(screen.getByRole('button', { name: 'Transcribe' }));
@@ -143,6 +155,7 @@ describe('App', () => {
       return baseHandler({ history: [] })(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.selectOptions(await screen.findByLabelText('Provider'), 'whisper_local');
     await recordClip(user);
     await user.click(screen.getByRole('button', { name: 'Transcribe' }));
@@ -152,6 +165,7 @@ describe('App', () => {
   it('saves a corrected reference and shows the resulting WER', async () => {
     const user = userEvent.setup();
     const corrected = recording({
+      audio_retained: true,
       reference_standard_german: 'Morgen fahre ich nach Basel.',
       transcriptions: [
         transcription({
@@ -168,13 +182,14 @@ describe('App', () => {
     });
     const { calls } = installFetch((call) => {
       if (call.url === '/api/transcriptions') {
-        return json(201, { recording: recording(), transcription: transcription() });
+        return json(201, { recording: recording({ audio_retained: true }), transcription: transcription() });
       }
       if (call.url === '/api/transcriptions/t1' && call.method === 'PATCH') return json(200, transcription());
       if (call.url === '/api/recordings/r1') return json(200, corrected);
       return baseHandler({ history: [] })(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.selectOptions(await screen.findByLabelText('Provider'), 'whisper_local');
     await recordClip(user);
     await user.click(screen.getByRole('button', { name: 'Transcribe' }));
@@ -209,6 +224,7 @@ describe('App', () => {
       return baseHandler({ history: [] })(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.selectOptions(await screen.findByLabelText('Provider'), 'whisper_local');
     await recordClip(user);
     await user.click(screen.getByRole('button', { name: 'Transcribe' }));
@@ -242,9 +258,10 @@ describe('App', () => {
       return baseHandler({ history: [] })(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.click(await screen.findByRole('radio', { name: 'Compare' }));
-    expect(screen.getByLabelText('Provider A')).toHaveValue('openai');
-    expect(screen.getByLabelText('Provider B')).toHaveValue('whisper_local');
+    expect(screen.getByLabelText('Provider A')).toHaveValue('whisper_local');
+    expect(screen.getByLabelText('Provider B')).toHaveValue('openai');
     await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
     await recordClip(user);
     await user.click(screen.getByRole('button', { name: 'Compare' }));
@@ -256,7 +273,7 @@ describe('App', () => {
     expect(screen.getByText(/Partial: one provider failed/)).toBeInTheDocument();
 
     const form = calls.find((c) => c.url === '/api/comparisons')?.body as FormData;
-    expect(form.getAll('providers')).toEqual(['openai', 'whisper_local']);
+    expect(form.getAll('providers')).toEqual(['whisper_local', 'openai']);
   });
 
   it('shows per-provider errors when every provider fails', async () => {
@@ -279,6 +296,7 @@ describe('App', () => {
       return baseHandler({ history: [] })(call);
     });
     render(<App />);
+    await openAdvanced();
     await user.click(await screen.findByRole('radio', { name: 'Compare' }));
     await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
     await recordClip(user);
@@ -299,14 +317,15 @@ describe('App', () => {
       return baseHandler(state)(call);
     });
     render(<App />);
+    await openAdvanced();
     const item = await screen.findByTestId('history-item');
-    expect(item).toHaveTextContent('Corrected reference: Referenz');
-    await user.click(within(item).getByRole('button', { name: /Delete recording/ }));
+    expect(item).toHaveTextContent('Geprüfte Referenz: Referenz');
+    await user.click(within(item).getByRole('button', { name: /Aufnahme vom .* löschen/ }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    await user.click(within(item).getByRole('button', { name: 'Delete permanently' }));
+    await user.click(within(item).getByRole('button', { name: 'Endgültig löschen' }));
     await waitFor(() => expect(screen.queryByTestId('history-item')).not.toBeInTheDocument());
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
-    expect(screen.getByText(/No transcriptions yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Noch keine Transkripte/)).toBeInTheDocument();
   });
 
   it('asks for an access token when the server requires one', async () => {
@@ -320,7 +339,7 @@ describe('App', () => {
     const input = await screen.findByLabelText('Access token');
     authorized = true;
     await user.type(input, 'secret-token');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Weiter' }));
     expect(await screen.findByLabelText('Provider')).toBeInTheDocument();
     const lastInit = fetchMock.mock.calls.at(-1)?.[1] as RequestInit;
     expect(new Headers(lastInit.headers).get('Authorization')).toBe('Bearer secret-token');

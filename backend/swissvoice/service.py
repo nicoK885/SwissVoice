@@ -33,6 +33,7 @@ from .schemas import (
     EvaluationOut,
     ProviderOut,
     RecordingOut,
+    ReviewOut,
     TranscriptionOut,
 )
 
@@ -179,6 +180,8 @@ def persist_recording(
     request: TranscriptionRequest,
     outcomes: list[ProviderOutcome],
     comparison_id: str | None = None,
+    *,
+    retain_audio: bool | None = None,
 ) -> Recording:
     recording = Recording(
         id=new_id(),
@@ -212,7 +215,7 @@ def persist_recording(
         )
 
     retained: Path | None = None
-    if settings.retain_audio:
+    if settings.retain_audio if retain_audio is None else retain_audio:
         settings.audio_dir.mkdir(parents=True, exist_ok=True)
         filename = f"{recording.id}.{audio.extension}"
         retained = settings.audio_dir / filename
@@ -289,6 +292,7 @@ def transcription_out(transcription: Transcription, recording: Recording) -> Tra
         real_time_factor=rtf,
         error=error,
         evaluation=evaluate(transcription, recording),
+        review=ReviewOut.model_validate(transcription.review) if transcription.review else None,
     )
 
 

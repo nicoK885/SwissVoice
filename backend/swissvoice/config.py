@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     whisper_prompt_standard_german: str = DEFAULT_PROMPT_STANDARD_GERMAN
     whisper_prompt_swiss_german: str = DEFAULT_PROMPT_SWISS_GERMAN
 
+    # Optional text-only suggestions using the owner's Claude Code subscription.
+    claude_enabled: bool = False
+    claude_command: str = "claude"
+    claude_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
+
     # Deterministic fake providers for automated tests and demos.
     # Never enable in normal use: they do not recognise speech.
     enable_fixture_providers: bool = False

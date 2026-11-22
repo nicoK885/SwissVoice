@@ -46,7 +46,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `uv run --project ../backend swissvoice serve --port ${PORT}`,
+    command: `uv run --project ../backend --extra local swissvoice serve --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}/api/health`,
     reuseExistingServer: false,
     timeout: 120_000,
@@ -58,6 +58,7 @@ export default defineConfig({
       SWISSVOICE_ACCESS_TOKEN: '',
       SWISSVOICE_LOG_LEVEL: 'WARNING',
       OPENAI_API_KEY: '',
+      SWISSVOICE_CLAUDE_ENABLED: 'false',
     },
   },
 });

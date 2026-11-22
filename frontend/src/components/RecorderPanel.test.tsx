@@ -27,7 +27,7 @@ describe('RecorderPanel', () => {
     const { getUserMedia } = installMediaMocks();
     render(<Harness />);
     expect(getUserMedia).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Start recording' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Aufnahme starten' })).toBeEnabled();
   });
 
   it('records, stops and shows an audio preview', async () => {
@@ -35,13 +35,13 @@ describe('RecorderPanel', () => {
     const { getUserMedia, trackStop } = installMediaMocks();
     render(<Harness />);
 
-    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme starten' }));
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('status')).toHaveTextContent('recording');
-    expect(screen.getByRole('button', { name: 'Stop recording' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Aufnahme stoppen' })).toHaveAttribute('aria-pressed', 'true');
     expect(FakeMediaRecorder.instances[0]?.mimeType).toBe('audio/webm;codecs=opus');
 
-    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme stoppen' }));
     expect(screen.getByTestId('status')).toHaveTextContent('recorded');
     expect(screen.getByTestId('preview')).toHaveAttribute('src', 'blob:fake-preview');
     expect(screen.getByTestId('filename')).toHaveTextContent('recording.webm');
@@ -53,15 +53,15 @@ describe('RecorderPanel', () => {
     const user = userEvent.setup();
     FakeMediaRecorder.supported = new Set(['audio/mp4']);
     render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Start recording' }));
-    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme starten' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme stoppen' }));
     expect(screen.getByTestId('filename')).toHaveTextContent('recording.mp4');
   });
 
   it('starts only one recording on a rapid double tap', async () => {
     const { getUserMedia } = installMediaMocks();
     render(<Harness />);
-    const button = screen.getByRole('button', { name: 'Start recording' });
+    const button = screen.getByRole('button', { name: 'Aufnahme starten' });
     await act(async () => {
       button.click();
       button.click();
@@ -74,7 +74,7 @@ describe('RecorderPanel', () => {
     const user = userEvent.setup();
     installMediaMocks({ deny: 'NotAllowedError' });
     render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme starten' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/Microphone access was denied/);
     expect(screen.getByTestId('status')).toHaveTextContent('error');
   });
@@ -83,7 +83,7 @@ describe('RecorderPanel', () => {
     const user = userEvent.setup();
     installMediaMocks({ deny: 'NotFoundError' });
     render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme starten' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/No microphone was found/);
   });
 
@@ -92,7 +92,7 @@ describe('RecorderPanel', () => {
     const { getUserMedia } = installMediaMocks();
     Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
     render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme starten' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/HTTPS/);
     expect(getUserMedia).not.toHaveBeenCalled();
   });
@@ -100,7 +100,7 @@ describe('RecorderPanel', () => {
   it('stops automatically at the maximum duration', async () => {
     const user = userEvent.setup();
     render(<Harness maxSeconds={0.3} />);
-    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(screen.getByRole('button', { name: 'Aufnahme starten' }));
     expect(await screen.findByTestId('preview', {}, { timeout: 2000 })).toBeInTheDocument();
   });
 
@@ -109,8 +109,8 @@ describe('RecorderPanel', () => {
     render(<Harness />);
     const file = new File(['RIFF'], 'sample.wav', { type: 'audio/wav' });
     await user.upload(screen.getByTestId('file-input'), file);
-    expect(screen.getByText(/File: sample.wav/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByText(/Datei: sample.wav/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Verwerfen' }));
     expect(screen.getByTestId('status')).toHaveTextContent('idle');
   });
 });

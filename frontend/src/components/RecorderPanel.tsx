@@ -26,27 +26,29 @@ interface Props {
   recorder: Recorder;
   maxSeconds: number;
   disabled: boolean;
+  automatic?: boolean;
 }
 
-export function RecorderPanel({ recorder, maxSeconds, disabled }: Props) {
+export function RecorderPanel({ recorder, maxSeconds, disabled, automatic = false }: Props) {
   const { state } = recorder;
   const fileInput = useRef<HTMLInputElement>(null);
   const recording = state.status === 'recording' || state.status === 'stopping';
   const elapsed = state.status === 'recording' || state.status === 'stopping' ? state.elapsedMs : 0;
 
-  let hint = 'Tap to start recording';
-  if (state.status === 'requesting') hint = 'Waiting for microphone permission…';
-  else if (state.status === 'recording') hint = 'Recording… tap to stop';
-  else if (state.status === 'stopping') hint = 'Finishing recording…';
-  else if (state.status === 'recorded') hint = 'Recording ready. Listen, then transcribe.';
+  let hint = 'Tippen und losreden';
+  if (state.status === 'requesting') hint = 'Warte auf die Mikrofon-Freigabe…';
+  else if (state.status === 'recording') hint = 'Aufnahme läuft – tippen zum Stoppen';
+  else if (state.status === 'stopping') hint = 'Aufnahme wird abgeschlossen…';
+  else if (state.status === 'recorded') hint = automatic && state.audio.source === 'microphone'
+    ? 'Aufnahme bereit. Dein PC übernimmt die Erkennung.' : 'Aufnahme bereit. Anhören und Erkennung starten.';
 
   return (
-    <section className="recorder" aria-label="Recorder">
+    <section className="recorder" aria-label="Aufnahme">
       <button
         type="button"
         className={`mic-button${recording ? ' mic-button--recording' : ''}`}
         aria-pressed={recording}
-        aria-label={recording ? 'Stop recording' : 'Start recording'}
+        aria-label={recording ? 'Aufnahme stoppen' : 'Aufnahme starten'}
         disabled={disabled || state.status === 'requesting' || state.status === 'stopping'}
         onClick={() => (recording ? recorder.stop() : void recorder.start())}
       >
@@ -71,12 +73,12 @@ export function RecorderPanel({ recorder, maxSeconds, disabled }: Props) {
         <div className="preview">
           <audio controls src={state.audio.url} data-testid="preview" preload="metadata" />
           <div className="preview__meta muted">
-            {state.audio.source === 'upload' ? `File: ${state.audio.filename}` : 'Microphone recording'}
+            {state.audio.source === 'upload' ? `Datei: ${state.audio.filename}` : 'Mikrofonaufnahme'}
             {' · '}
             {(state.audio.blob.size / 1024).toFixed(0)} kB
           </div>
           <button type="button" className="button button--ghost button--small" onClick={recorder.reset} disabled={disabled}>
-            Discard
+            Verwerfen
           </button>
         </div>
       )}
@@ -89,7 +91,7 @@ export function RecorderPanel({ recorder, maxSeconds, disabled }: Props) {
             onClick={() => fileInput.current?.click()}
             disabled={disabled}
           >
-            or upload an audio file
+            oder Audiodatei auswählen
           </button>
           <input
             ref={fileInput}

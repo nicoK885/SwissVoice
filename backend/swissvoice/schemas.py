@@ -71,6 +71,32 @@ class EvaluationOut(ApiModel):
     reference_words: int
 
 
+class ReviewOut(ApiModel):
+    state: Literal["pending", "accepted", "deferred"]
+    accepted_text: str | None
+    suggested_text: str | None
+    suggestion_status: Literal["not_requested", "ready", "failed"]
+    suggestion_error: str | None
+    verified_against_audio: bool
+    reference_style: OutputStyle | None
+    updated_at: UtcDatetime
+
+
+class ReviewUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["accept", "defer", "reset"]
+    text: str | None = Field(default=None, max_length=20_000)
+    verified_against_audio: bool = False
+    reference_style: OutputStyle | None = None
+
+
+class SuggestionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Explicit permission to send this transcript (never its audio) to Claude.
+    consent: Literal[True]
+
+
 class TranscriptionOut(ApiModel):
     id: str
     recording_id: str
@@ -90,6 +116,7 @@ class TranscriptionOut(ApiModel):
     real_time_factor: float | None
     error: ErrorInfo | None = None
     evaluation: EvaluationOut | None = None
+    review: ReviewOut | None = None
 
 
 class RecordingOut(ApiModel):

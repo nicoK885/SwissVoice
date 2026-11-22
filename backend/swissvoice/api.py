@@ -13,12 +13,14 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import __version__
+from .assistant import assistant_status, suggest_correction
 from .audio import audio_workspace, receive_audio
 from .config import Settings
-from .db import Recording, Transcription, new_id, utcnow
+from .db import Recording, Transcription, TranscriptionReview, new_id, utcnow
 from .errors import ApiError
 from .providers import OutputStyle, ProviderRegistry
 from .schemas import (
@@ -27,6 +29,8 @@ from .schemas import (
     HistoryOut,
     ProvidersOut,
     RecordingOut,
+    ReviewUpdate,
+    SuggestionRequest,
     TranscriptionCreatedOut,
     TranscriptionOut,
     TranscriptionUpdate,
@@ -133,6 +137,7 @@ async def create_transcription(
     ] = None,
     context_hint: Annotated[str | None, Form(description="Names or terms to expect")] = None,
     source: Annotated[Literal["microphone", "upload"], Form()] = "microphone",
+    retain_audio: Annotated[bool | None, Form()] = None,
 ) -> TranscriptionCreatedOut:
     """Transcribe one recording with one provider. Nothing is stored if it fails."""
     settings = ctx.settings
@@ -155,7 +160,9 @@ async def create_transcription(
                 outcome.error.message,
                 {"provider": selected.id, "retryable": outcome.error.retryable},
             )
-        recording = persist_recording(session, settings, prepared, source, request, [outcome])
+        recording = persist_recording(
+            session, settings, prepared, source, request, [outcome], retain_audio=retain_audio
+        )
     out = recording_out(recording)
     return TranscriptionCreatedOut(recording=out, transcription=out.transcriptions[0])
 
@@ -176,6 +183,7 @@ async def create_comparison(
     language: Annotated[str | None, Form()] = None,
     context_hint: Annotated[str | None, Form()] = None,
     source: Annotated[Literal["microphone", "upload"], Form()] = "microphone",
+    retain_audio: Annotated[bool | None, Form()] = None,
 ) -> ComparisonOut:
     """Transcribe the same recording with several providers concurrently.
 
@@ -234,7 +242,14 @@ async def create_comparison(
                 },
             )
         recording = persist_recording(
-            session, settings, prepared, source, request, list(outcomes), comparison_id
+            session,
+            settings,
+            prepared,
+            source,
+            request,
+            list(outcomes),
+            comparison_id,
+            retain_audio=retain_audio,
         )
 
     out = recording_out(recording)
@@ -279,6 +294,31 @@ def _get_transcription(session: Session, transcription_id: str) -> Transcription
     return transcription
 
 
+def _get_transcription_for_update(session: Session, transcription_id: str) -> Transcription:
+    """Serialize a review/reference mutation and reload every value used to decide it.
+
+    SQLite has no row-level FOR UPDATE. Acquire its writer reservation before any
+    read so concurrent first reviews cannot both insert, and stale verified flags
+    cannot survive a later edit. Each caller commits before external/slow work.
+    """
+    # Requests own their session. Discard an earlier read snapshot and expire any
+    # already-loaded review/recording; no uncommitted user changes exist here.
+    session.rollback()
+    # A previous commit uses expire_on_commit=False; rollback can then be a no-op.
+    session.expire_all()
+    if session.get_bind().dialect.name == "sqlite":
+        session.execute(sql_text("BEGIN IMMEDIATE"))
+    else:
+        # References are shared by all transcripts of a recording: lock that row.
+        recording_id = session.scalar(
+            select(Transcription.recording_id).where(Transcription.id == transcription_id)
+        )
+        if recording_id is None:
+            raise ApiError(404, "not_found", "Transcription not found.")
+        session.execute(select(Recording.id).where(Recording.id == recording_id).with_for_update())
+    return _get_transcription(session, transcription_id)
+
+
 @router.get("/recordings/{recording_id}", response_model=RecordingOut, tags=["history"])
 def get_recording(recording_id: str, session: DbSession) -> RecordingOut:
     return recording_out(_get_recording(session, recording_id))
@@ -291,7 +331,7 @@ def get_recording(recording_id: str, session: DbSession) -> RecordingOut:
     responses={404: {"description": "Recording or retained audio not found"}},
 )
 def get_recording_audio(recording_id: str, ctx: Ctx, session: DbSession) -> FileResponse:
-    """Download retained audio (only when SWISSVOICE_RETAIN_AUDIO is enabled)."""
+    """Download audio retained by server default or explicit per-recording opt-in."""
     recording = _get_recording(session, recording_id)
     if not recording.audio_filename:
         raise ApiError(404, "not_found", "No audio is stored for this recording.")
@@ -321,16 +361,12 @@ def update_transcription(
     The provider's raw text is never modified. References are stored per style on
     the recording, so a correction applies to every transcription of that audio.
     """
-    transcription = _get_transcription(session, transcription_id)
+    transcription = _get_transcription_for_update(session, transcription_id)
     recording = transcription.recording
     if update.reference_text is not None:
         style = update.reference_style or OutputStyle(transcription.requested_style)
         value = update.reference_text.strip() or None
-        if style is OutputStyle.STANDARD_GERMAN:
-            recording.reference_standard_german = value
-        else:
-            recording.reference_swiss_german = value
-        recording.reference_updated_at = utcnow()
+        _set_reference(recording, style, value)
     elif update.reference_style is not None:
         raise ApiError(422, "validation_error", "reference_style requires reference_text.")
     if update.observed_style is not None:
@@ -350,6 +386,172 @@ def remove_transcription(transcription_id: str, ctx: Ctx, session: DbSession) ->
         session.delete(transcription)
         session.commit()
     return Response(status_code=204)
+
+
+def _review_for(transcription: Transcription) -> TranscriptionReview:
+    if transcription.status != "succeeded" or transcription.text is None:
+        raise ApiError(409, "transcription_failed", "Only successful transcripts can be reviewed.")
+    if transcription.review is None:
+        transcription.review = TranscriptionReview()
+    return transcription.review
+
+
+def _reference_value(recording: Recording, style: str | None) -> str | None:
+    if style == OutputStyle.STANDARD_GERMAN.value:
+        return recording.reference_standard_german
+    if style == OutputStyle.SWISS_GERMAN.value:
+        return recording.reference_swiss_german
+    return None
+
+
+def _set_reference(recording: Recording, style: OutputStyle, text: str | None) -> None:
+    if style is OutputStyle.STANDARD_GERMAN:
+        recording.reference_standard_german = text
+    else:
+        recording.reference_swiss_german = text
+    recording.reference_updated_at = utcnow()
+    # Reviews must not claim verification of a different reference revision.
+    for transcription in recording.transcriptions:
+        review = transcription.review
+        if review and review.reference_style == style.value and review.accepted_text != text:
+            review.verified_against_audio = False
+            review.reference_style = None
+
+
+def _revoke_review_reference(recording: Recording, review: TranscriptionReview) -> None:
+    if not review.verified_against_audio or not review.reference_style:
+        return
+    # Do not erase a reference independently changed after this review.
+    if _reference_value(recording, review.reference_style) != review.accepted_text:
+        return
+    # Another explicit review can still independently support the same reference.
+    if any(
+        other.review is not None
+        and other.review is not review
+        and other.review.verified_against_audio
+        and other.review.reference_style == review.reference_style
+        and other.review.accepted_text == review.accepted_text
+        for other in recording.transcriptions
+    ):
+        return
+    _set_reference(recording, OutputStyle(review.reference_style), None)
+
+
+@router.get("/assistant", tags=["review"])
+def get_assistant_status(ctx: Ctx) -> dict[str, Any]:
+    """Report text-assistant availability; never sends a transcript or starts a model."""
+    return assistant_status(ctx.settings)
+
+
+@router.patch(
+    "/transcriptions/{transcription_id}/review",
+    response_model=TranscriptionOut,
+    tags=["review"],
+)
+def review_transcription(
+    transcription_id: str, update: ReviewUpdate, ctx: Ctx, session: DbSession
+) -> TranscriptionOut:
+    """Accept a usable draft, defer it, or explicitly verify it against retained audio.
+
+    Accepting a draft never silently creates an evaluation reference.
+    """
+    transcription = _get_transcription_for_update(session, transcription_id)
+    recording = transcription.recording
+    review = _review_for(transcription)
+
+    if update.action != "accept" and (
+        update.text is not None
+        or update.verified_against_audio
+        or update.reference_style is not None
+    ):
+        raise ApiError(422, "validation_error", "Text and verification require action 'accept'.")
+    if update.reference_style is not None and not update.verified_against_audio:
+        raise ApiError(422, "validation_error", "A reference style requires audio verification.")
+
+    if update.action == "accept":
+        text = (update.text if update.text is not None else transcription.text or "").strip()
+        if not text:
+            raise ApiError(422, "empty_review", "A confirmed transcript must not be empty.")
+        if update.verified_against_audio and (
+            not recording.audio_filename
+            or not (ctx.settings.audio_dir / Path(recording.audio_filename).name).is_file()
+        ):
+            raise ApiError(
+                409,
+                "audio_not_retained",
+                "Audio must be retained and replayed before a verified reference can be saved.",
+            )
+        _revoke_review_reference(recording, review)
+        review.state = "accepted"
+        review.accepted_text = text
+        review.verified_against_audio = update.verified_against_audio
+        review.reference_style = None
+        if update.verified_against_audio:
+            style = update.reference_style or OutputStyle(transcription.requested_style)
+            _set_reference(recording, style, text)
+            review.reference_style = style.value
+    else:
+        _revoke_review_reference(recording, review)
+        review.state = "deferred" if update.action == "defer" else "pending"
+        review.verified_against_audio = False
+        review.reference_style = None
+        if update.action == "reset":
+            review.accepted_text = None
+    review.updated_at = utcnow()
+    session.commit()
+    return transcription_out(transcription, recording)
+
+
+@router.post(
+    "/transcriptions/{transcription_id}/suggestion",
+    response_model=TranscriptionOut,
+    tags=["review"],
+)
+async def suggest_transcription(
+    transcription_id: str, request: SuggestionRequest, ctx: Ctx, session: DbSession
+) -> TranscriptionOut:
+    """Suggest a text correction with explicit consent; never uploads the audio.
+
+    A failure is stored on the review and returns the still-usable raw transcript.
+    Repeated requests reuse an existing successful suggestion.
+    """
+    transcription = _get_transcription_for_update(session, transcription_id)
+    if transcription.requested_style != OutputStyle.STANDARD_GERMAN.value:
+        raise ApiError(
+            422,
+            "assistant_output_style",
+            "KI-Vorschläge sind derzeit nur für hochdeutsche Transkripte verfügbar.",
+        )
+    review = _review_for(transcription)
+    if review.suggestion_status == "ready":
+        return transcription_out(transcription, transcription.recording)
+    original_text = transcription.text or ""
+    if not original_text.strip():
+        raise ApiError(
+            422, "empty_transcript", "There is no transcript to suggest corrections for."
+        )
+    # Do not hold a SQLite read transaction while the external assistant works.
+    session.commit()
+    suggested: str | None = None
+    error: str | None = None
+    try:
+        suggested = await suggest_correction(original_text, ctx.settings)
+        if not suggested.strip() or len(suggested) > 20_000:
+            raise ApiError(502, "invalid_suggestion", "Claude returned no usable text suggestion.")
+    except ApiError as exc:
+        error = exc.message
+    except Exception:
+        # Unexpected failures must not leak upstream text, keys or transcript content.
+        error = "The text assistant is unavailable. The original transcript is still available."
+    transcription = _get_transcription_for_update(session, transcription_id)
+    review = _review_for(transcription)
+    if review.suggestion_status != "ready":
+        review.suggested_text = suggested if error is None else None
+        review.suggestion_status = "ready" if error is None else "failed"
+        review.suggestion_error = error
+        review.updated_at = utcnow()
+    session.commit()
+    return transcription_out(transcription, transcription.recording)
 
 
 @router.api_route(

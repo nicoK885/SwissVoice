@@ -12,7 +12,11 @@ error rates against your own verified references.
 
 ## Features
 
-- Browser recording (big mic button, timer, 120 s limit, playback before upload) or file upload
+- **Simple mode:** record, stop, get a local transcript automatically, then choose **Passt**, **Ändern** or **Später**
+- Optional Claude Code text correction through the user's existing subscription; explicit text-sharing opt-in, visible changes, and no API fallback
+- Accepted drafts are saved separately from the unchanged raw transcript and from verified evaluation references
+- Browser recording (big mic button, timer, 120 s limit, playback) or file upload
+- Manual provider selection, playback before submission and comparison remain under **Erweitert**
 - Providers behind one API:
   - **OpenAI** `gpt-4o-transcribe` (cloud, needs an API key)
   - **Local Whisper** via faster-whisper (CPU, offline, needs a downloaded model)
@@ -91,6 +95,9 @@ root; see [.env.example](.env.example) for the full list. The most important one
 |---|---|---|
 | `OPENAI_API_KEY` | empty | Enables the OpenAI provider. Server-side only. |
 | `SWISSVOICE_OPENAI_MODEL` | `gpt-4o-transcribe` | Any transcription model your key can use |
+| `SWISSVOICE_CLAUDE_ENABLED` | `false` | Enable optional text-only Claude Code subscription corrections; the browser still requires opt-in |
+| `SWISSVOICE_CLAUDE_COMMAND` | `claude` | Native Claude Code executable on the PC |
+| `SWISSVOICE_CLAUDE_TIMEOUT_SECONDS` | `60` | Maximum wait for a correction |
 | `SWISSVOICE_WHISPER_MODEL` | `small` | Size name, HF repo id of a CTranslate2 model, or local directory |
 | `SWISSVOICE_WHISPER_COMPUTE_TYPE` | `int8` | CTranslate2 compute type for CPU |
 | `SWISSVOICE_DEFAULT_LANGUAGE` | `de` | ISO-639-1 hint (`auto` = detect) |
@@ -173,13 +180,17 @@ recognise speech and are never enabled by default.
 
 ## Using the app
 
-1. Tap the microphone and allow microphone access (only requested when you tap).
-2. Speak (up to 120 s), tap again to stop, and listen to the preview. Or upload a file.
-3. Pick a provider (or two in **Compare** mode) and the requested output style.
-4. Press **Transcribe** / **Compare**. Nothing is uploaded before this.
-5. Copy the text, label the actual output style, correct the text and **Save correction**.
-   The corrected text becomes the reference for this recording; WER/CER appear per provider.
-6. The history lists earlier recordings; **Delete** removes a recording and all its data.
+The default **Einfach** view is designed for everyday use on a phone:
+
+1. Tap **Aufnehmen**, speak normally, then **Stopp**. The recording is sent to the PC and transcribed locally automatically.
+2. Optionally enable the Claude text correction preference once. Only the transcript text is sent to Claude; the audio remains on the PC. Proposed changes are shown for review.
+3. Choose **Passt** to save the text, **Ändern** to make a correction, or **Später** to return to it from history. Copy the result when needed.
+
+Audio retention and Claude text sharing are separate, initially disabled preferences. The app remembers these preferences in this browser; it does not store transcript or audio content in localStorage. The PC must be on and reachable for transcription and history.
+
+**Passt** saves an accepted draft, not an evaluation reference. The original provider text is never overwritten. A reference requires the separate **Mit Aufnahme geprüft** option and a retained recording. Detailed behavior: [docs/SIMPLE_REVIEW.md](docs/SIMPLE_REVIEW.md).
+
+**Erweitert** keeps the original manual workflow: choose providers and output style, listen before submission, compare providers and edit verified references. Cloud audio transcription still requires separate explicit consent. The history contains saved, pending and deferred work; deleting an item removes its transcripts and review data.
 
 ## iPhone access
 
@@ -199,12 +210,15 @@ OpenAPI docs: `/docs` (Swagger UI) and `/openapi.json`.
 |---|---|---|
 | GET | `/api/health` | Liveness, version, whether a token is required (public) |
 | GET | `/api/providers` | Providers with availability, reason and limits |
-| POST | `/api/transcriptions` | Multipart: `audio`, `provider`, `output_style`, `language`, `context_hint`, `source` → 201 |
+| GET | `/api/assistant` | Availability of optional Claude Code subscription text corrections |
+| POST | `/api/transcriptions` | Multipart: `audio`, `provider`, `output_style`, `language`, `context_hint`, `source`, optional `retain_audio` → 201 |
 | POST | `/api/comparisons` | Same, with `providers` repeated 2–4×. 201 `outcome: complete\|partial`; 502 `all_providers_failed` |
 | GET | `/api/history?limit=&offset=` | Recordings with transcriptions, newest first |
 | GET | `/api/recordings/{id}` | One recording |
 | GET | `/api/recordings/{id}/audio` | Retained audio (only with retention enabled) |
 | PATCH | `/api/transcriptions/{id}` | `reference_text`, `reference_style`, `observed_style` |
+| PATCH | `/api/transcriptions/{id}/review` | Accept, defer or reset a draft; explicit audio verification is separate |
+| POST | `/api/transcriptions/{id}/suggestion` | With `consent: true`, suggest a Standard-German correction; retains the raw text |
 | DELETE | `/api/transcriptions/{id}` | Delete one transcription (the last one deletes the recording) |
 | DELETE | `/api/recordings/{id}` | Delete a recording, its transcriptions, references and audio |
 

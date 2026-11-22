@@ -31,13 +31,15 @@ function mapGetUserMediaError(error: unknown): RecorderErrorCode {
  * Microphone recording with MediaRecorder. The microphone is only requested when
  * `start()` is called by a user action, and it is released as soon as recording stops.
  */
-export function useRecorder(maxSeconds: number): Recorder {
+export function useRecorder(maxSeconds: number, onRecorded?: (audio: RecordedAudio) => void): Recorder {
   const [state, dispatch] = useReducer(recorderReducer, initialRecorderState);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const urlRef = useRef<string | null>(null);
   const busyRef = useRef(false);
+  const onRecordedRef = useRef(onRecorded);
+  useEffect(() => { onRecordedRef.current = onRecorded; }, [onRecorded]);
 
   const releaseStream = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -133,6 +135,7 @@ export function useRecorder(maxSeconds: number): Recorder {
         filename: `recording.${extensionFor(type)}`,
       };
       dispatch({ type: 'stopped', audio });
+      onRecordedRef.current?.(audio);
     };
 
     recorder.start();
