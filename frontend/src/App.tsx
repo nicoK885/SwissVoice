@@ -73,6 +73,12 @@ export default function App() {
   const attemptedAudio = useRef(new WeakSet<Blob>());
   const [suggestionAttempts] = useState(() => new Set<string>());
   const [processedBlob, setProcessedBlob] = useState<Blob | null>(null);
+  const processedRecording = useRef<{ blob: Blob; id: string } | null>(null);
+  const discardedAudio = useRef(new WeakSet<Blob>());
+  const [discarding, setDiscarding] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deletingRef = useRef(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
   const [result, setResult] = useState<{
     recording: RecordingItem; outcome?: 'complete' | 'partial'; fresh?: boolean;
@@ -152,7 +158,7 @@ export default function App() {
 
   const submit = useCallback(async (automatic = false, completedAudio?: RecordedAudio) => {
     const clip = completedAudio ?? audio;
-    if (!clip || (!automatic && blocker) || submittingRef.current) return;
+    if (!clip || (!automatic && blocker) || submittingRef.current || deletingRef.current || discardedAudio.current.has(clip.blob)) return;
     if (automatic && attemptedAudio.current.has(clip.blob)) return;
     // Automatic uploads are limited to local recognition; cloud is always an explicit action.
     if (automatic && (advanced || clip.source !== 'microphone' || !localProvider)) return;
@@ -164,26 +170,46 @@ export default function App() {
     attemptedAudio.current.add(clip.blob);
     setSubmitting(true);
     setSubmitError(null);
+    setDeleteError(null);
     const options = {
       audio: clip.blob, filename: clip.filename, source: clip.source,
       outputStyle: advanced ? outputStyle : 'standard_german' as OutputStyle,
       contextHint: advanced ? contextHint : '', retainAudio,
     };
     try {
-      if (advanced && mode === 'compare') {
-        const response = await api.compare(ids, options);
-        setResult({ recording: response.recording, outcome: response.outcome, fresh: false });
+      const response = advanced && mode === 'compare'
+        ? await api.compare(ids, options)
+        : await api.transcribe(primaryProvider, options);
+      const next = { recording: response.recording, outcome: 'outcome' in response ? response.outcome : undefined, fresh: !advanced };
+      if (discardedAudio.current.has(clip.blob)) {
+        // The server may have already saved the audio. Finish the request, then
+        // delete that exact recording, without presenting or sending it to Claude.
+        try {
+          await api.deleteRecording(response.recording.id);
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 404)) {
+            handleAuthError(error);
+            setResult({ ...next, fresh: false });
+            setDeleteError('Aufnahme konnte nicht gelöscht werden. Bitte nochmals löschen.');
+          }
+        }
       } else {
-        const response = await api.transcribe(primaryProvider, options);
-        setResult({ recording: response.recording, fresh: !advanced });
+        setResult(next);
+        processedRecording.current = { blob: clip.blob, id: response.recording.id };
+        setProcessedBlob(clip.blob);
       }
-      setProcessedBlob(clip.blob);
       void refreshHistory();
     } catch (error) {
-      if (!handleAuthError(error)) setSubmitError(asApiError(error, 'Die Erkennung ist fehlgeschlagen.'));
+      if (!handleAuthError(error)) {
+        if (discardedAudio.current.has(clip.blob)) {
+          setDeleteError('Verbindung unterbrochen. Bitte prüfe den Verlauf, falls die Aufnahme gespeichert wurde.');
+          void refreshHistory();
+        } else setSubmitError(asApiError(error, 'Die Erkennung ist fehlgeschlagen.'));
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
+      setDiscarding(false);
     }
   }, [audio, blocker, advanced, localProvider, mode, providerA, providerB, providers,
     outputStyle, contextHint, retainAudio, refreshHistory, handleAuthError]);
@@ -208,14 +234,51 @@ export default function App() {
     }
   }, [refreshHistory, handleAuthError]);
 
-  async function deleteRecording(item: RecordingItem) {
+  async function removeRecording(id: string) {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeletingId(id);
+    setDeleteError(null);
     try {
-      await api.deleteRecording(item.id);
-      setResult((current) => current?.recording.id === item.id ? null : current);
+      try {
+        await api.deleteRecording(id);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      }
+      const linked = processedRecording.current;
+      if (linked?.id === id) {
+        if (audio?.blob === linked.blob) recorder.reset();
+        processedRecording.current = null;
+        setProcessedBlob(null);
+      }
+      setResult((current) => current?.recording.id === id ? null : current);
       await refreshHistory();
     } catch (error) {
-      if (!handleAuthError(error)) setSubmitError(asApiError(error, 'Löschen fehlgeschlagen.'));
+      if (!handleAuthError(error)) setDeleteError('Aufnahme konnte nicht gelöscht werden. Bitte nochmals versuchen.');
+    } finally {
+      deletingRef.current = false;
+      setDeletingId(null);
     }
+  }
+
+  function discardCurrentAudio() {
+    if (!audio || deletingRef.current) return;
+    setDeleteError(null);
+    setSubmitError(null);
+    if (submittingRef.current) {
+      discardedAudio.current.add(audio.blob);
+      recorder.reset();
+      setDiscarding(true);
+      return;
+    }
+    const linked = processedRecording.current;
+    if (linked?.blob === audio.blob) {
+      void removeRecording(linked.id);
+    } else recorder.reset();
+  }
+
+  async function deleteRecording(item: RecordingItem) {
+    await removeRecording(item.id);
   }
 
   const failedResults = submitError?.code === 'all_providers_failed'
@@ -244,8 +307,8 @@ export default function App() {
               <section className="card capture capture--simple">
                 <h2>Einfach Schweizerdeutsch reden</h2>
                 <p className="muted">Aufnehmen, stoppen, Text prüfen. Nach dem Stopp startet die lokale Erkennung.</p>
-                <RecorderPanel recorder={recorder} maxSeconds={maxSeconds} disabled={submitting || !config}
-                  automatic={!advanced} />
+                <RecorderPanel recorder={recorder} maxSeconds={maxSeconds} disabled={submitting || !!deletingId || !config}
+                  automatic={!advanced} onDiscard={discardCurrentAudio} discardDisabled={!!deletingId} />
                 {!localProvider && config && !advanced && <p className="alert" role="status">
                   Noch kein lokales Modell verfügbar. Unter «Erweitert» siehst du den Status.
                 </p>}
@@ -253,7 +316,7 @@ export default function App() {
                   TESTMODUS: feste Beispieltexte, keine echte Spracherkennung.
                 </p>}
                 {submitting && <p className="processing-status" role="status">
-                  <span className="spinner" aria-hidden="true" /> Dein PC transkribiert…
+                  <span className="spinner" aria-hidden="true" /> {discarding ? 'Aufnahme wird verworfen. App bitte geöffnet lassen.' : 'Dein PC transkribiert…'}
                 </p>}
                 <details className="preferences">
                   <summary>Einstellungen</summary>
@@ -296,13 +359,14 @@ export default function App() {
                 }} />
                 {showSubmit && <div className="submit">
                   <button type="button" className="button button--primary button--large"
-                    onClick={() => void submit()} disabled={!!blocker || submitting} aria-describedby="submit-hint">
+                    onClick={() => void submit()} disabled={!!blocker || submitting || !!deletingId} aria-describedby="submit-hint">
                     {submitting ? 'Erkennung läuft…' : advanced
                       ? (mode === 'compare' ? 'Compare' : 'Transcribe')
                       : submitError ? 'Nochmals versuchen' : 'Datei transkribieren'}
                   </button>
                   <p id="submit-hint" className="muted small">{blocker ?? ''}</p>
                 </div>}
+                {deleteError && !result && <p className="alert alert--error" role="alert">{deleteError}</p>}
                 {submitError && <div className="alert alert--error" role="alert">
                   <p>{submitError.message}</p>
                   <p>Deine Aufnahme bleibt hier erhalten. Du kannst sie anhören und nochmals versuchen.</p>
@@ -313,10 +377,15 @@ export default function App() {
               </section>
 
               {result && <>
+                {deleteError && <p className="alert alert--error" role="alert">{deleteError}</p>}
                 <QuickReview key={result.recording.id} recording={result.recording} assistant={assistant}
                   assistantConsent={assistantConsent} autoSuggest={!!result.fresh}
                   suggestionAttempts={suggestionAttempts}
-                  onUpdate={updateTranscription} onAuthError={handleAuthError} />
+                  onUpdate={updateTranscription} onAuthError={handleAuthError}
+                  onDelete={() => void removeRecording(result.recording.id)} deleting={!!deletingId} />
+                {!result.recording.transcriptions.some((t) => t.status === 'succeeded') &&
+                  <button type="button" className="button button--ghost button--discard" disabled={!!deletingId}
+                    onClick={() => void removeRecording(result.recording.id)}>Aufnahme löschen</button>}
                 <details className="technical-results" open={advanced}>
                   <summary>Rohtext, Vergleich und geprüfte Referenz</summary>
                   <p className="muted small">«Passt» übernimmt deinen Text. Eine Referenz für Qualitätsmessungen entsteht erst nach dem bewussten Prüfen mit der Aufnahme.</p>

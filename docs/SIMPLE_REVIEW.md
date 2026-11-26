@@ -8,6 +8,8 @@
 4. **Passt** übernimmt den angezeigten Text. **Ändern** öffnet die Bearbeitung. **Später** legt die Aufgabe im Verlauf ab.
 5. Mit **Text kopieren** kannst du das Ergebnis in anderen Apps verwenden.
 
+Misslungene Aufnahme? Tippe während des Sprechens auf **Aufnahme abbrechen**: Es wird nichts hochgeladen. Nach dem Stoppen kannst du **Verwerfen** wählen; wenn der PC bereits transkribiert, bleibt die App bis zum Abschluss der Löschung geöffnet. Beim fertigen Text löscht **Aufnahme löschen** den gesamten betreffenden Verlaufseintrag samt aufbewahrtem Audio und Korrekturen. Bereits an einen externen Anbieter gesendete Daten können damit nicht zurückgerufen werden.
+
 Dateien, Manifeste und Referenztexte musst du für diesen Alltagsablauf nicht von Hand anlegen. Technische Auswahlmöglichkeiten und der bisherige Vergleich befinden sich unter **Erweitert**.
 
 ## Zwei getrennte Einstellungen

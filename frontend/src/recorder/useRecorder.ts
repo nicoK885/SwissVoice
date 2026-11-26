@@ -12,6 +12,7 @@ export interface Recorder {
   state: RecorderState;
   start: () => Promise<void>;
   stop: () => void;
+  cancel: () => void;
   reset: () => void;
   loadFile: (file: File) => void;
 }
@@ -63,6 +64,22 @@ export function useRecorder(maxSeconds: number, onRecorded?: (audio: RecordedAud
     }
   }, []);
 
+  const cancel = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    // Detach callbacks before stopping so cancellation never submits audio,
+    // including a late MediaRecorder stop event in Safari.
+    recorderRef.current = null;
+    recorder.onstop = null;
+    recorder.ondataavailable = null;
+    recorder.onerror = null;
+    if (recorder.state !== 'inactive') recorder.stop();
+    releaseStream();
+    revokeUrl();
+    busyRef.current = false;
+    dispatch({ type: 'cancel' });
+  }, [releaseStream, revokeUrl]);
+
   const start = useCallback(async () => {
     // Guard against double taps while permission is pending or a recording runs.
     if (busyRef.current || recorderRef.current?.state === 'recording') return;
@@ -108,12 +125,14 @@ export function useRecorder(maxSeconds: number, onRecorded?: (audio: RecordedAud
       if (event.data && event.data.size > 0) chunks.push(event.data);
     };
     recorder.onerror = () => {
+      if (recorderRef.current !== recorder) return;
       releaseStream();
       recorderRef.current = null;
       busyRef.current = false;
       dispatch({ type: 'failed', error: 'recording_failed' });
     };
     recorder.onstop = () => {
+      if (recorderRef.current !== recorder) return;
       releaseStream();
       recorderRef.current = null;
       busyRef.current = false;
@@ -180,5 +199,5 @@ export function useRecorder(maxSeconds: number, onRecorded?: (audio: RecordedAud
     [releaseStream, revokeUrl],
   );
 
-  return { state, start, stop, reset, loadFile };
+  return { state, start, stop, cancel, reset, loadFile };
 }

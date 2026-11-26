@@ -790,6 +790,7 @@ summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-weight: 600; 
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .review-actions .button { flex: 1; min-height: 50px; }
 .review-secondary { display: flex; flex-wrap: wrap; gap: 4px; }
+.button--discard { color: var(--error); min-height: 44px; }
 .review-secondary .button, .history-item__actions .button, .history-filters .button { min-height: 44px; }
 .saved-audio { display: block; width: 100%; margin: 12px 0; }
 .suggestion-label { color: var(--muted); margin: 18px 0 8px; font-size: 13px; }

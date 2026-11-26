@@ -48,6 +48,10 @@ function installServer(extra?: (call: Call) => ReturnType<typeof json> | undefin
       state.history = [recording({ ...state.history[0], transcriptions: [updated] })];
       return json(200, updated);
     }
+    if (call.url === '/api/recordings/r1' && call.method === 'DELETE') {
+      state.history = state.history.filter((item) => item.id !== 'r1');
+      return { status: 204 };
+    }
     if (call.url === '/api/recordings/r1') return json(200, state.history[0] ?? recording());
     return base(state, call);
   });
@@ -75,6 +79,57 @@ describe('simple recording and review', () => {
     expect(form.get('retain_audio')).toBe('false');
     expect(calls.filter((c) => c.url.endsWith('/suggestion'))).toHaveLength(0);
     expect(JSON.stringify(localStorage)).not.toContain('Morgen');
+  });
+
+  it('cancels a live recording without uploading and permits a new recording', async () => {
+    const user = userEvent.setup();
+    const { calls } = installServer();
+    render(<App />);
+    const start = await screen.findByRole('button', { name: 'Aufnahme starten' });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(start);
+    await user.click(screen.getByRole('button', { name: 'Aufnahme abbrechen' }));
+    expect(screen.queryByTestId('preview')).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.url === '/api/transcriptions')).toHaveLength(0);
+    await recordClip(user);
+    expect(await screen.findByTestId('review-text')).toBeInTheDocument();
+    expect(calls.filter((c) => c.url === '/api/transcriptions')).toHaveLength(1);
+  });
+
+  it('deletes a completed recording directly from the review and clears its preview', async () => {
+    const user = userEvent.setup();
+    const { calls } = installServer();
+    render(<App />);
+    await recordClip(user);
+    await screen.findByTestId('review-text');
+    await user.click(screen.getByRole('button', { name: 'Aufnahme löschen' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-review')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('preview')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('history-item')).not.toBeInTheDocument());
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual(['/api/recordings/r1']);
+  });
+
+  it('discards a recording during transcription and deletes the result without asking Claude', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('swissvoice.claudeTextConsent', 'yes');
+    const { calls } = installServer();
+    let finish: (value: { recording: RecordingItem; transcription: Transcription }) => void = () => undefined;
+    const pending = new Promise<{ recording: RecordingItem; transcription: Transcription }>((resolve) => { finish = resolve; });
+    vi.spyOn(api, 'transcribe').mockReturnValue(pending);
+    render(<App />);
+    await recordClip(user);
+    await user.click(screen.getByRole('button', { name: 'Verwerfen' }));
+    expect(screen.queryByTestId('preview')).not.toBeInTheDocument();
+    expect(screen.getByText(/Aufnahme wird verworfen/)).toBeInTheDocument();
+    await act(async () => {
+      const rec = recording();
+      finish({ recording: rec, transcription: rec.transcriptions[0]! });
+      await pending;
+    });
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/recordings/r1')).toBe(true));
+    expect(screen.queryByTestId('quick-review')).not.toBeInTheDocument();
+    expect(calls.some((c) => c.url.endsWith('/suggestion'))).toBe(false);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aufnahme starten' })).toBeEnabled());
   });
 
   it('never falls back to automatic cloud recognition when no local model is available', async () => {

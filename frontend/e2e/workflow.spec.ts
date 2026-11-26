@@ -95,6 +95,31 @@ test.describe('desktop workflow', () => {
     expect(history.total).toBe(0);
   });
 
+  test('abort without upload and delete current retained recording directly', async ({ page }) => {
+    await page.goto('/');
+    await retention(page);
+    const uploads: string[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url().endsWith('/api/transcriptions')) uploads.push(req.url());
+    });
+    await page.getByRole('button', { name: 'Aufnahme starten' }).click();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: 'Aufnahme abbrechen' }).click();
+    await expect(page.getByRole('button', { name: 'Aufnahme starten' })).toBeEnabled();
+    expect(uploads).toHaveLength(0);
+    expect((await page.request.get('/api/history').then((r) => r.json())).total).toBe(0);
+    await recordWithMicrophone(page);
+    await expect(page.getByTestId('review-text')).toBeVisible();
+    const history = await page.request.get('/api/history').then((r) => r.json());
+    const id = history.items[0].id;
+    expect((await page.request.get('/api/recordings/' + id + '/audio')).ok()).toBe(true);
+    await page.getByRole('button', { name: 'Aufnahme löschen', exact: true }).click();
+    await expect(page.getByTestId('quick-review')).toHaveCount(0);
+    await expect(page.getByTestId('preview')).toHaveCount(0);
+    await expect(page.getByTestId('history-item')).toHaveCount(0);
+    expect((await page.request.get('/api/recordings/' + id + '/audio')).status()).toBe(404);
+  });
+
   test('compare two providers and deliberately save an audio-verified reference', async ({ page }) => {
     await page.goto('/');
     await retention(page);

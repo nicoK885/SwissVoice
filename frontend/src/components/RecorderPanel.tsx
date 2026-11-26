@@ -27,9 +27,11 @@ interface Props {
   maxSeconds: number;
   disabled: boolean;
   automatic?: boolean;
+  onDiscard?: () => void;
+  discardDisabled?: boolean;
 }
 
-export function RecorderPanel({ recorder, maxSeconds, disabled, automatic = false }: Props) {
+export function RecorderPanel({ recorder, maxSeconds, disabled, automatic = false, onDiscard, discardDisabled = false }: Props) {
   const { state } = recorder;
   const fileInput = useRef<HTMLInputElement>(null);
   const recording = state.status === 'recording' || state.status === 'stopping';
@@ -63,6 +65,12 @@ export function RecorderPanel({ recorder, maxSeconds, disabled, automatic = fals
         {hint}
       </p>
 
+      {recording && (
+        <button type="button" className="button button--ghost button--discard" onClick={recorder.cancel}>
+          Aufnahme abbrechen
+        </button>
+      )}
+
       {state.status === 'error' && (
         <p className="alert alert--error" role="alert">
           {recorderErrorMessages[state.error]}
@@ -77,7 +85,7 @@ export function RecorderPanel({ recorder, maxSeconds, disabled, automatic = fals
             {' · '}
             {(state.audio.blob.size / 1024).toFixed(0)} kB
           </div>
-          <button type="button" className="button button--ghost button--small" onClick={recorder.reset} disabled={disabled}>
+          <button type="button" className="button button--ghost button--discard" onClick={onDiscard ?? recorder.reset} disabled={discardDisabled || (disabled && !onDiscard)}>
             Verwerfen
           </button>
         </div>

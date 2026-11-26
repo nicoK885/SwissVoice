@@ -34,7 +34,8 @@ export type RecorderAction =
   | { type: 'stopped'; audio: RecordedAudio }
   | { type: 'loaded'; audio: RecordedAudio }
   | { type: 'failed'; error: RecorderErrorCode }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'cancel' };
 
 export const initialRecorderState: RecorderState = { status: 'idle' };
 
@@ -66,6 +67,8 @@ export function recorderReducer(state: RecorderState, action: RecorderAction): R
       return { status: 'error', error: action.error };
     case 'reset':
       return state.status === 'recording' || state.status === 'stopping' ? state : initialRecorderState;
+    case 'cancel':
+      return initialRecorderState;
   }
 }
 

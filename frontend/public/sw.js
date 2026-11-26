@@ -1,7 +1,7 @@
 // SwissVoice service worker: caches the app shell so the Home Screen app opens fast.
 // API requests (/api/*) are never cached or intercepted: transcripts and history
 // always come from the server.
-const CACHE = 'swissvoice-shell-v2';
+const CACHE = 'swissvoice-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/', '/manifest.webmanifest'])));

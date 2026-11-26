@@ -9,6 +9,8 @@ interface Props {
   suggestionAttempts: Set<string>;
   onUpdate: (recordingId: string, transcription: Transcription) => void;
   onAuthError: (error: unknown) => boolean;
+  onDelete: () => void;
+  deleting: boolean;
 }
 
 // Show the exact changed region; this is a text difference, not a confidence score.
@@ -32,7 +34,7 @@ export function SuggestionDiff({ original, suggested }: { original: string; sugg
 }
 
 function ReviewCard({ recording, transcription, assistant, assistantConsent, autoSuggest,
-  suggestionAttempts, onUpdate, onAuthError }: Props & { transcription: Transcription }) {
+  suggestionAttempts, onUpdate, onAuthError, onDelete, deleting }: Props & { transcription: Transcription }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [verified, setVerified] = useState(false);
@@ -50,7 +52,7 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
   const raw = transcription.text ?? '';
   const suggestion = review?.suggestion_status === 'ready' ? review.suggested_text : null;
   const candidate = review?.state === 'accepted' ? review.accepted_text ?? raw : suggestion ?? raw;
-  const canSuggest = assistantConsent && !!assistant?.available && transcription.requested_style === 'standard_german';
+  const canSuggest = !deleting && assistantConsent && !!assistant?.available && transcription.requested_style === 'standard_german';
 
   useEffect(() => {
     alive.current = true;
@@ -61,7 +63,7 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
   }, []);
 
   const requestSuggestion = useCallback(async () => {
-    if (!assistantConsent || !assistant?.available || transcription.requested_style !== 'standard_german' || busyRef.current) return;
+    if (deleting || !assistantConsent || !assistant?.available || transcription.requested_style !== 'standard_german' || busyRef.current) return;
     busyRef.current = true;
     suggestionAttempts.add(transcription.id);
     setBusy('suggestion');
@@ -77,7 +79,7 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
       busyRef.current = false;
       if (alive.current) setBusy(null);
     }
-  }, [assistantConsent, assistant?.available, suggestionAttempts, transcription.id, transcription.requested_style, recording.id, onUpdate, onAuthError]);
+  }, [deleting, assistantConsent, assistant?.available, suggestionAttempts, transcription.id, transcription.requested_style, recording.id, onUpdate, onAuthError]);
 
   useEffect(() => {
     if (autoSuggest && canSuggest && !suggestionAttempts.has(transcription.id)
@@ -86,7 +88,7 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
   }, [autoSuggest, canSuggest, suggestionAttempts, transcription.id, review, requestSuggestion]);
 
   async function save(action: 'accept' | 'defer' | 'reset', text = candidate) {
-    if (busyRef.current || (action === 'accept' && !text.trim())) return;
+    if (deleting || busyRef.current || (action === 'accept' && !text.trim())) return;
     busyRef.current = true;
     setBusy('save');
     setError(null);
@@ -154,36 +156,38 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
         <div className="field">
           <label className="field__label" htmlFor={'review-' + transcription.id}>Deinen Text ändern</label>
           <textarea id={'review-' + transcription.id} rows={5} value={draft}
-            onChange={(event) => setDraft(event.target.value)} disabled={busy !== null} />
+            onChange={(event) => setDraft(event.target.value)} disabled={deleting || busy !== null} />
         </div>
       ) : <p className="review-text" data-testid="review-text">{candidate}</p>}
 
       {error && <p className="alert alert--error" role="alert">{error}</p>}
       <div className="review-actions">
         {editing ? <>
-          <button type="button" className="button button--primary" disabled={busy !== null || !draft.trim()}
+          <button type="button" className="button button--primary" disabled={deleting || busy !== null || !draft.trim()}
             onClick={() => void save('accept', draft)}>Änderung übernehmen</button>
-          <button type="button" className="button" disabled={busy !== null} onClick={() => setEditing(false)}>Abbrechen</button>
+          <button type="button" className="button" disabled={deleting || busy !== null} onClick={() => setEditing(false)}>Abbrechen</button>
         </> : <>
-          <button type="button" className="button button--primary" disabled={busy !== null}
+          <button type="button" className="button button--primary" disabled={deleting || busy !== null}
             onClick={() => void save('accept')}>Passt</button>
-          <button type="button" className="button" disabled={busy !== null}
+          <button type="button" className="button" disabled={deleting || busy !== null}
             onClick={() => { setDraft(candidate); setEditing(true); }}>Ändern</button>
-          <button type="button" className="button button--ghost" disabled={busy !== null}
+          <button type="button" className="button button--ghost" disabled={deleting || busy !== null}
             onClick={() => void save('defer')}>Später</button>
         </>}
       </div>
       <div className="review-secondary">
+        <button type="button" className="button button--ghost button--discard" disabled={deleting || busy === 'save'}
+          onClick={onDelete}>{deleting ? 'Wird gelöscht…' : 'Aufnahme löschen'}</button>
         <button type="button" className="button button--ghost" onClick={async () => {
           try { await navigator.clipboard.writeText(candidate); if (alive.current) setCopied(true); }
           catch { if (alive.current) setError('Kopieren nicht möglich. Markiere den Text und kopiere ihn.'); }
         }}>{copied ? 'Kopiert ✓' : 'Text kopieren'}</button>
         {recording.audio_retained && !audioUrl && <button type="button" className="button button--ghost"
-          disabled={audioLoading} onClick={() => void loadAudio()}>
+          disabled={deleting || audioLoading} onClick={() => void loadAudio()}>
           {audioLoading ? 'Lädt…' : 'Aufnahme anhören'}
         </button>}
         {canSuggest && !suggestion && !editing && <button type="button" className="button button--ghost"
-          disabled={busy !== null} onClick={() => void requestSuggestion()}>
+          disabled={deleting || busy !== null} onClick={() => void requestSuggestion()}>
           {suggestionFailed ? 'Vorschlag nochmals versuchen' : 'Korrektur vorschlagen'}
         </button>}
       </div>
@@ -196,10 +200,10 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
         <summary>Original und Qualitätsprüfung</summary>
         <p className="muted small">Unveränderter Text der Spracherkennung:</p>
         <p className="raw-text">{raw}</p>
-        {suggestion && <button type="button" className="button button--ghost" disabled={busy !== null}
+        {suggestion && <button type="button" className="button button--ghost" disabled={deleting || busy !== null}
           onClick={() => { setDraft(raw); setEditing(true); }}>Original bearbeiten</button>}
         <label className="preference">
-          <input type="checkbox" checked={verified} disabled={!recording.audio_retained || busy !== null}
+          <input type="checkbox" checked={verified} disabled={deleting || !recording.audio_retained || busy !== null}
             onChange={(e) => setVerified(e.target.checked)} />
           <span>Mit Aufnahme geprüft
             <small>Nur ankreuzen, wenn du den Text mit der Aufnahme abgeglichen hast.
@@ -208,7 +212,7 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
         </label>
         {verified && <div className="field">
           <label className="field__label" htmlFor={'reference-review-' + transcription.id}>Sprache der geprüften Referenz</label>
-          <select id={'reference-review-' + transcription.id} value={referenceStyle} disabled={busy !== null}
+          <select id={'reference-review-' + transcription.id} value={referenceStyle} disabled={deleting || busy !== null}
             onChange={(event) => setReferenceStyle(event.target.value as OutputStyle)}>
             <option value="standard_german">Hochdeutsch</option>
             <option value="swiss_german">Schweizerdeutsch</option>
@@ -217,7 +221,7 @@ function ReviewCard({ recording, transcription, assistant, assistantConsent, aut
         {!recording.audio_retained && <p className="muted small">Dafür muss die Aufnahme auf dem PC aufbewahrt sein.</p>}
         {review?.verified_against_audio && <p className="muted small">Dieser Text wurde als mit der Aufnahme geprüft gespeichert.</p>}
         {review?.state === 'accepted' && <button type="button" className="button button--ghost"
-          disabled={busy !== null} onClick={() => void save('reset')}>Erneut prüfen</button>}
+          disabled={deleting || busy !== null} onClick={() => void save('reset')}>Erneut prüfen</button>}
       </details>
     </section>
   );
