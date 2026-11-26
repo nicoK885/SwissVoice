@@ -192,6 +192,36 @@ def correction_args() -> list[str]:
     ]
 
 
+def _correction_text(value: object) -> str:
+    """Unwrap known response envelopes; never expose AI metadata as transcript text."""
+    for _ in range(4):
+        if isinstance(value, dict):
+            if set(value) == {"text"}:
+                value = value["text"]
+            elif "corrected_transcript" in value and set(value) <= {
+                "corrected_transcript",
+                "changes",
+                "notes",
+            }:
+                value = value["corrected_transcript"]
+            else:
+                raise ValueError("Unknown correction envelope")
+            continue
+        if not isinstance(value, str) or not value.strip() or len(value) > 20_000:
+            raise ValueError("Invalid correction text")
+        value = value.strip()
+        if value.startswith("```"):
+            lines = value.splitlines()
+            if lines[0].lower() not in {"```", "```json"} or lines[-1] != "```":
+                raise ValueError("Invalid correction fence")
+            value = json.loads("\n".join(lines[1:-1]))
+        elif value.startswith(("{", "[")):
+            value = json.loads(value)
+        else:
+            return value
+    raise ValueError("Correction envelope too deeply nested")
+
+
 def _parse_correction(raw: bytes) -> str:
     try:
         payload = json.loads(raw)
@@ -206,10 +236,7 @@ def _parse_correction(raw: bytes) -> str:
         structured = result.get("structured_output")
         if not isinstance(structured, dict):
             structured = json.loads(result.get("result", ""))
-        text = structured.get("text") if isinstance(structured, dict) else None
-        if not isinstance(text, str) or not text.strip() or len(text) > 20_000:
-            raise ValueError("Invalid correction shape")
-        return text.strip()
+        return _correction_text(structured)
     except (ValueError, TypeError, StopIteration):
         raise ApiError(
             502,

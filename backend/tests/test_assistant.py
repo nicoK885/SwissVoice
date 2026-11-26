@@ -200,3 +200,27 @@ def test_empty_input_no_cli(make_settings: Any, monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(ApiError) as exc:
         assistant._suggest_sync("  ", make_settings(claude_enabled=True))
     assert exc.value.code == "assistant_input"
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        {"corrected_transcript": "Hallo Z?rich.", "changes": [], "notes": "Internal note"},
+        {
+            "text": json.dumps(
+                {"corrected_transcript": "Hallo Z?rich.", "changes": [], "notes": "Internal note"}
+            )
+        },
+        {"text": "```json\n" + json.dumps({"corrected_transcript": "Hallo Z?rich."}) + "\n```"},
+    ],
+)
+def test_correction_unwraps_metadata(wrapped: dict[str, Any]) -> None:
+    raw = json.dumps({"type": "result", "structured_output": wrapped}).encode()
+    assert assistant._parse_correction(raw) == "Hallo Z?rich."
+
+
+@pytest.mark.parametrize("text", ['{"notes": "only metadata"}', "{broken", "[1, 2]"])
+def test_correction_rejects_unknown_nested_json(text: str) -> None:
+    with pytest.raises(ApiError) as exc:
+        assistant._parse_correction(result(text))
+    assert exc.value.code == "assistant_invalid_output"
