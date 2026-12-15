@@ -394,3 +394,7 @@ scripts/            start.ps1, verify.ps1, generate-tts-fixtures.ps1, generate_i
 6. Alembic migrations; per-user authentication if more than one person uses the server.
 7. Streaming transcription for long dictations; background job queue for slow local models.
 8. Verify and polish the iPhone Home Screen app on a physical device.
+
+## License
+
+SwissVoice is licensed under the [MIT License](LICENSE). Third-party dependencies and separately downloaded speech models retain their own licenses.
