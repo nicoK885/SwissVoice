@@ -1,14 +1,35 @@
-# SwissVoice V0.1
+# SwissVoice
 
-A small, self-hosted prototype for **Swiss German speech recognition**. Speak in your
-dialect on a Windows PC or an iPhone and get a transcript, preferably in Standard
-German. You can compare engines on the same recording, correct the text, and measure
-error rates against your own verified references.
+Record a short Swiss German voice note, review the transcript and compare recognition engines against your own reference text. SwissVoice runs on a Windows PC and can be used from an iPhone over a private HTTPS connection.
 
-> **Status:** prototype. The software and its tests have been verified on Windows.
-> Whether it recognises Swiss German *well* depends on the provider and has **not been
-> measured yet**: no real Swiss German recordings have been evaluated so far. See
-> [docs/V0.1_REPORT.md](docs/V0.1_REPORT.md).
+[Quick start](#quick-start) · [iPhone setup](docs/IPHONE_ACCESS.md) · [Evaluation](#evaluation) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+![SwissVoice recording interface in a clean test session](docs/preview.png)
+
+## Choose what leaves your PC
+
+| Mode | What is processed | Setup |
+| --- | --- | --- |
+| Local Whisper | Audio stays on your server after the browser uploads it. Inference runs on CPU. | Download a model once. No API key required. |
+| OpenAI transcription | Selected audio and prompt context go to OpenAI. API charges apply. | Configure the server key and confirm cloud use. |
+| Optional Claude correction | Sends transcript text for editing through the Claude Code CLI. | Enable in server settings and opt in from the interface. |
+
+Audio retention is off by default. Transcript history persists until you delete it or set a retention period. See [data deletion](#privacy-and-data-deletion).
+
+**Prototype · v0.1** — The built-in examples exercise the software. They do not measure recognition quality on real Swiss German speech. A requested output style is a preference, not a guarantee.
+
+## Try the evaluator without a microphone
+
+With [uv](https://docs.astral.sh/uv/) installed, run this from a fresh checkout. The first run installs Python dependencies. It needs no model, recording or API key.
+
+```powershell
+cd backend
+uv run --locked swissvoice evaluate --manifest ../dataset/fixtures/manifest.fixture.jsonl --hypotheses ../dataset/fixtures/hypotheses.fixture.jsonl --out ../eval-results/demo
+Get-Content ../eval-results/demo/report.md
+cd ..
+```
+
+The report compares prewritten synthetic transcripts against references. Use [the pilot guide](docs/REAL_SPEECH_PILOT.md) to evaluate your own recordings separately.
 
 ## Features
 
@@ -66,14 +87,16 @@ another address without an access token.
 
 ## Quick start
 
+For a local-only setup, leave the API key blank and Claude disabled. Run the following from a parent directory. If you already cloned this project, start inside the repository at the Copy-Item step and keep any existing .env file.
+
 ```powershell
-git clone <your-repo-url> swissvoice
+git clone https://github.com/nicoK885/SwissVoice.git swissvoice
 cd swissvoice
-Copy-Item .env.example .env        # then edit .env (see Configuration)
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
 cd backend
 uv sync --extra local              # Python deps incl. faster-whisper
-uv run swissvoice download-model small   # optional: local Whisper model (~0.5 GB)
+uv run swissvoice download-model small   # required for local transcription (~0.5 GB)
 cd ..\frontend
 npm ci
 npm run build                      # builds dist/ and scans it for leaked secrets
@@ -285,7 +308,7 @@ npm run typecheck ; npm run lint ; npm test ; npm run build ; npm run test:e2e
   boundary using the SDK's real exception types, and Whisper is mocked at the model.
 - An opt-in real-model test runs when `SWISSVOICE_TEST_WHISPER_MODEL_PATH` points to a
   downloaded CTranslate2 model directory.
-- End-to-end tests start the real backend with fixture providers on port 8765 and use
+- End-to-end tests start the real backend with fixture providers on port 18765 and use
   your installed Chrome with a fake microphone (`PW_CHANNEL=msedge` for Edge, or
   `PW_CHANNEL=chromium` after `npx playwright install chromium`). The "mobile" project
   only emulates an iPhone-sized viewport in Chromium; it is **not** Safari.
@@ -295,6 +318,7 @@ npm run typecheck ; npm run lint ; npm test ; npm run build ; npm run test:e2e
 - Audio is processed in a temporary directory and deleted after the request, unless
   `SWISSVOICE_RETAIN_AUDIO=true` (then stored in `data/audio/`).
 - History (transcripts, references, metadata) lives in `data/swissvoice.db`.
+- Optional Claude Code correction sends transcript text after separate opt-in.
 - With OpenAI selected, audio is sent to OpenAI under your API account's terms.
 - Logs contain request metadata, provider names, durations and error codes; never
   audio, transcript text, API keys or tokens. No telemetry is sent anywhere.

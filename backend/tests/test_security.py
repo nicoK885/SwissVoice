@@ -49,7 +49,7 @@ def test_bind_safety(make_settings) -> None:
 
 
 def test_secrets_are_not_exposed_in_settings_repr(make_settings) -> None:
-    settings = make_settings(openai_api_key="sk-test-1234567890abcdef", access_token="tok-123")
+    settings = make_settings(openai_api_key="sk-test-" + "0123456789abcdef", access_token="tok-123")
     assert "sk-test" not in repr(settings)
     assert "tok-123" not in repr(settings)
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // End-to-end tests run against the real FastAPI backend serving the production
 // build, with deterministic fixture providers (no paid API calls, no models).
-const PORT = Number(process.env.SWISSVOICE_E2E_PORT ?? 8765);
+const PORT = Number(process.env.SWISSVOICE_E2E_PORT ?? 18765);
 process.env.SWISSVOICE_E2E_DATA ??= path.join(os.tmpdir(), `swissvoice-e2e-${Date.now()}`);
 
 // Uses an installed Chrome by default; set PW_CHANNEL=chromium after

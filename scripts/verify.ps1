@@ -26,6 +26,14 @@ function Step([string]$Name, [string]$Dir, [scriptblock]$Command) {
   $results.Add([pscustomobject]@{ Check = $Name; Result = $(if ($ok) { 'PASS' } else { 'FAIL' }) })
 }
 
+# Include local inference dependencies for static types and mocked provider tests.
+# This installs packages only. No model weights are downloaded.
+Push-Location (Join-Path $root 'backend')
+try {
+  uv sync --locked --extra local
+  if ($LASTEXITCODE -ne 0) { throw 'Could not install locked backend dependencies.' }
+} finally { Pop-Location }
+
 Step 'Python format (ruff format --check)' 'backend' { uv run ruff format --check . }
 Step 'Python lint (ruff check)'            'backend' { uv run ruff check . }
 Step 'Python types (mypy --strict)'        'backend' { uv run mypy swissvoice }
