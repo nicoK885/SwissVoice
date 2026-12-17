@@ -1,4 +1,9 @@
-# SwissVoice
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
+    <img src="assets/brand/lockup-light.svg" alt="SwissVoice" height="72">
+  </picture>
+</p>
 
 Record a short Swiss German voice note, review the transcript and compare recognition engines against your own reference text. SwissVoice runs on a Windows PC and can be used from an iPhone over a private HTTPS connection.
 
